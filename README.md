@@ -1,75 +1,143 @@
-# GitHub Dev Card Generator
+# 🗺️ Location Intelligence ADK Agent with MCP
 
-An AI-powered web application that generates premium, personalized developer showcase cards from public GitHub profiles. It uses Gemini 2.5 Flash to analyze a user's GitHub activity, repositories, and languages to infer their "Developer Vibe", top skills, and a fun fact.
+A full-stack Location Intelligence Agent powered by **Google ADK** (Agent Development Kit) with **MCP** (Model Context Protocol) servers for **BigQuery** and **Google Maps**.
 
-## 🚀 Live Application
+Built following the official Google Codelab: [Build a Location Intelligence ADK Agent with MCP servers for BigQuery and Google Maps](https://codelabs.developers.google.com/adk-mcp-bigquery-maps)
 
-**[Access the Live App Here](https://github-card-frontend-675769433571.us-central1.run.app)**
+## ✨ Features
 
-You do **not** need to run anything locally to use the app! It is fully hosted in the cloud. Just open the link above, enter a GitHub username, and hit generate.
+- **🤖 AI Agent** — Gemini 2.5 Flash powered agent with dual MCP toolsets
+- **🗺️ Google Maps MCP** — Real-time global place discovery, competitor analysis, route calculation
+- **📊 BigQuery MCP** — Enterprise dataset queries for demographics, pricing, foot traffic, sales
+- **🌍 Global Coverage** — Query any location worldwide (Delhi, Tokyo, London, etc.)
+- **📤 Dataset Upload** — Upload .csv, .xlsx, .json, .parquet files to BigQuery via web UI
+- **🧠 Memory Bank** — Persistent conversation memory that survives server restarts
+- **📈 Dynamic Charts** — Auto-generated charts from agent responses (ratings, prices, competitors)
+- **🗺️ Interactive Map** — Leaflet.js map with dynamic geocoding for any location
 
-## 🏗️ Architecture & Infrastructure
+## 🏗️ Architecture
 
-The application is a fully serverless architecture deployed on **Google Cloud Platform (GCP)** using Cloud Run, billed to a GCP Trial Account.
-
-```mermaid
-graph TD
-    User([User / Browser]) -->|HTTPS| Frontend[Cloud Run: Frontend Service]
-    Frontend -->|POST /generate| Backend[Cloud Run: Backend Service]
-    
-    subgraph GCP [Google Cloud Platform - us-central1]
-        Frontend
-        
-        subgraph Backend Container
-            Backend[FastAPI App] -->|Instantiates| Agent[Google ADK Agent]
-            Backend -->|Session State| MemoryBank[(Vertex AI Memory Bank)]
-            Agent -->|Stdio MCP| MCPServer[MCP Tool Server]
-        end
-    end
-    
-    MCPServer -->|REST API| GitHubAPI[(GitHub REST API)]
-    MCPServer -->|Application Default Credentials| VertexAI[(Google Cloud Vertex AI)]
-    
-    classDef gcp fill:#e8f0fe,stroke:#4285f4,stroke-width:2px,color:#1967d2
-    classDef container fill:#fce8e6,stroke:#ea4335,stroke-width:2px,color:#a50e0e
-    classDef external fill:#f6f8fa,stroke:#24292f,stroke-width:2px,color:#24292f
-    
-    class Frontend,Backend,Agent,MCPServer,VertexAI,MemoryBank gcp
-    class GitHubAPI external
+```
+┌─────────────────────────────────────────────────────┐
+│                   Frontend (HTML/CSS/JS)             │
+│  ┌─────────┐  ┌─────────┐  ┌──────────┐  ┌───────┐│
+│  │  Chat UI │  │  Map    │  │  Charts  │  │Upload ││
+│  └────┬────┘  └────┬────┘  └────┬─────┘  └───┬───┘│
+└───────┼────────────┼────────────┼─────────────┼────┘
+        │            │            │             │
+┌───────┴────────────┴────────────┴─────────────┴────┐
+│                FastAPI Backend (main.py)             │
+│  ┌──────────┐  ┌────────────┐  ┌─────────────────┐ │
+│  │ ADK Agent │  │Memory Bank │  │ Upload API      │ │
+│  │ (Runner)  │  │(Persistent)│  │ (pandas + BQ)   │ │
+│  └─────┬────┘  └────────────┘  └─────────────────┘ │
+└────────┼───────────────────────────────────────────-┘
+         │
+┌────────┴────────────────────────────────────────────┐
+│              MCP Servers (Streamable HTTP)            │
+│  ┌──────────────────┐  ┌──────────────────────────┐ │
+│  │ Google Maps MCP   │  │ BigQuery MCP             │ │
+│  │ (Places, Routes)  │  │ (SQL Queries, Schema)    │ │
+│  └──────────────────┘  └──────────────────────────┘ │
+└─────────────────────────────────────────────────────┘
 ```
 
-### Core Components:
-1.  **Frontend Service**: A static HTML/JS UI deployed via Docker (NGINX) to Cloud Run. It directly calls the backend Cloud Run service and allows users to seamlessly download their generated cards as high-quality JPG, PNG, or PDF files.
-2.  **Backend Service**: A FastAPI Python application deployed to Cloud Run.
-3.  **ADK Agent**: Orchestrates the tool calls using the Google Agentic Development Kit.
-4.  **MCP Server**: Implements the Model Context Protocol tools to:
-    *   Fetch rich data (repos, languages, stats) via the GitHub API.
-    *   Analyze the profile using Google Cloud Vertex AI (Gemini 2.5 Flash) to extract insights.
-    *   Generate the final HTML card with a premium, compact design.
+## 📁 Project Structure
 
-### 🎁 Bonus Feature: Vertex AI Memory Bank
-This project implements the **Vertex AI Memory Bank** upgrade.
-We replaced the default `InMemorySessionService` with `VertexAiSessionService` and `VertexAiMemoryBankService` in `main.py`. This ensures that session state and user preferences are persistently backed by Google Cloud's enterprise-grade infrastructure instead of volatile in-memory storage, allowing the agent to continuously learn and recall insights across different generating sessions.
+```
+mcp-map-agent/
+├── main.py                # FastAPI server with all API endpoints
+├── memory_bank.py         # Persistent file-based memory service
+├── requirements.txt       # Python dependencies
+├── .env                   # API keys (not committed)
+├── .env.example           # Template for required env vars
+├── .gitignore
+├── root_agent/
+│   ├── __init__.py
+│   ├── agent.py           # ADK LlmAgent configuration & instructions
+│   └── tools.py           # MCP Toolset connections (Maps + BigQuery)
+└── frontend/
+    ├── index.html          # Main dashboard HTML
+    ├── index.css           # Premium dark theme styles
+    └── app.js              # Chat, map, chart, upload logic
+```
 
-## 💻 Local Development Workflow
+## 🚀 Setup
 
-If you want to modify the code and test it locally on your Mac:
+### Prerequisites
 
-1.  **Start the Backend**:
-    Open your macOS terminal and run:
-    ```bash
-    cd /Users/kaustubhkar/.gemini/antigravity/scratch/github-card-generator/backend
-    uvicorn main:app --reload --port 8080
-    ```
-2.  **Test the Local Server**:
-    The backend will run on `http://localhost:8080`. 
-    *(Note: Your frontend `index.html` is currently hardcoded to point to the live Cloud Run backend. If you want to test the full flow locally, you would need to temporarily change `API_BASE` in `frontend/index.html` back to `http://localhost:8080` and open the HTML file in your browser).*
+- Python 3.11+
+- Google Cloud project with BigQuery and Maps APIs enabled
+- `gcloud` CLI configured with Application Default Credentials
 
-## 🔑 Infrastructure & Scaling Details
+### 1. Clone & Install
 
-*   **Hosting**: Both frontend and backend are deployed as Google Cloud Run services.
-*   **Scaling**: Configured to scale down to `0` instances when not in use (costing $0) and up to a maximum of `5` instances under load.
-*   **Docker Registry**: Images are stored in Google Artifact Registry (`us-central1-docker.pkg.dev`).
-*   **APIs**:
-    *   **Vertex AI**: Bypasses AI Studio API keys completely. Cloud Run uses Application Default Credentials (ADC) to securely authenticate with GCP Vertex AI, eliminating 20/day quotas and billing seamlessly to the GCP project.
-    *   **GitHub**: Uses a Personal Access Token to avoid unauthenticated API rate limits.
+```bash
+git clone https://github.com/kkaustav/New_MCP_Bakery_Agent.git
+cd New_MCP_Bakery_Agent
+
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Configure Environment
+
+```bash
+cp .env.example .env
+# Edit .env with your values:
+# GOOGLE_GENAI_USE_VERTEXAI=1
+# GOOGLE_CLOUD_PROJECT=your-project-id
+# GOOGLE_CLOUD_LOCATION=us-central1
+# MAPS_API_KEY=your-maps-api-key
+```
+
+### 3. Authenticate GCP
+
+```bash
+gcloud auth application-default login
+gcloud config set project your-project-id
+```
+
+### 4. Run
+
+```bash
+python main.py
+# Open http://localhost:8080
+```
+
+## 📡 API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/chat` | Chat with the ADK agent (SSE stream) |
+| GET | `/api/query/{table}` | Direct BigQuery table query |
+| POST | `/api/upload` | Upload dataset file to BigQuery |
+| GET | `/api/datasets` | List BigQuery tables |
+| DELETE | `/api/datasets/{table}` | Delete a BigQuery table |
+| GET | `/api/memory` | View stored memories |
+| GET | `/api/memory/stats` | Memory bank statistics |
+| GET | `/api/memory/search?q=...` | Search memories by keyword |
+| DELETE | `/api/memory` | Clear all memories |
+| GET | `/health` | Health check |
+
+## 🧠 Memory Bank
+
+The agent uses a **persistent file-based memory service** that:
+- Saves all conversation turns to `.memory_bank/conversations.json`
+- Survives server restarts
+- Enables the agent to recall past queries and context
+- Supports keyword-based search across all stored conversations
+
+## 📤 Dataset Upload
+
+Upload datasets directly from the web UI:
+- **Supported formats:** .csv, .xlsx, .json, .parquet
+- **Max file size:** 50 MB
+- **Write modes:** Replace, Append, Only-if-Empty
+- Auto-generates table name from filename
+- Auto-detects schema via pandas
+
+## License
+
+Apache 2.0
