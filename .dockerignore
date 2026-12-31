@@ -1,0 +1,7 @@
+.venv/
+.env
+.idea/
+.memory_bank/
+__pycache__/
+*.pyc
+.git/
