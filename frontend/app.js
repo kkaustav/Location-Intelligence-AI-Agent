@@ -11,6 +11,7 @@ let is3DView = true;
 let map3dStyle = "HYBRID"; // "HYBRID" | "ROADMAP"
 let lastFocus = { lat: 34.0326, lng: -118.4731, label: "Santa Monica", radiusMeters: 3000 };
 let pendingFocus = null;
+let pendingResultMarkers = null;
 
 let activeChart;
 let chatMessages;
@@ -175,6 +176,11 @@ async function initGoogleMaps3D(apiKey) {
             pendingFocus = null;
             focusMapOnCoords(target.lat, target.lng, target.label, target.radiusMeters);
         }
+        if (pendingResultMarkers) {
+            const pts = pendingResultMarkers;
+            pendingResultMarkers = null;
+            plotResultMarkersOnMap(pts);
+        }
         return true;
     } catch (e) {
         console.error("Google Maps 3D init failed:", e);
@@ -272,6 +278,11 @@ function initLeafletFallback() {
         const target = pendingFocus;
         pendingFocus = null;
         focusMapOnCoords(target.lat, target.lng, target.label, target.radiusMeters);
+    }
+    if (pendingResultMarkers) {
+        const pts = pendingResultMarkers;
+        pendingResultMarkers = null;
+        plotResultMarkersOnMap(pts);
     }
 }
 
@@ -447,11 +458,24 @@ async function extractAndGeocode(text) {
     return null;
 }
 
+function parseLatLngFromText(str) {
+    if (!str) return null;
+    const m = str.match(/(-?\d{1,2}\.\d{3,})\s*°?\s*([NS])?\s*[,;/]\s*(-?\d{1,3}\.\d{3,})\s*°?\s*([EW])?/i);
+    if (!m) return null;
+    let lat = parseFloat(m[1]);
+    let lng = parseFloat(m[3]);
+    const ns = (m[2] || "").toUpperCase();
+    const ew = (m[4] || "").toUpperCase();
+    if (ns === "S" && lat > 0) lat = -lat;
+    if (ew === "W" && lng > 0) lng = -lng;
+    if (Number.isNaN(lat) || Number.isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return { lat, lng };
+}
+
 function extractLocationFromResponse(responseText) {
-    const coordRegex = /(-?\d{1,3}\.\d{3,})[°]?\s*[NS]?\s*,\s*(-?\d{1,3}\.\d{3,})[°]?\s*[EW]?/;
-    const coordMatch = coordRegex.exec(responseText);
-    if (coordMatch) {
-        return `${coordMatch[1]},${coordMatch[2]}`;
+    const coords = parseLatLngFromText(responseText);
+    if (coords) {
+        return `${coords.lat},${coords.lng}`;
     }
 
     const areaMatch = responseText.match(/Area\s*\/\s*City:\s*([^\n]+)/i);
@@ -461,20 +485,144 @@ function extractLocationFromResponse(responseText) {
     return null;
 }
 
-// --- Clean Response Parser for Charts ---
+function plotResultMarkersOnMap(mapPoints, radiusMeters = null) {
+    const validPoints = (mapPoints || []).filter(
+        pt => typeof pt.lat === "number" && typeof pt.lng === "number"
+    ).slice(0, 15);
+    if (validPoints.length === 0) return;
+
+    if (mapEngine === "none") {
+        pendingResultMarkers = validPoints;
+        return;
+    }
+
+    const avgLat = validPoints.reduce((sum, pt) => sum + pt.lat, 0) / validPoints.length;
+    const avgLng = validPoints.reduce((sum, pt) => sum + pt.lng, 0) / validPoints.length;
+    const effectiveRadius = radiusMeters || (parseInt(selectedRadius, 10) * 1000) || 3000;
+
+    let maxDistMeters = 0;
+    const cosLat = Math.max(Math.cos((avgLat * Math.PI) / 180), 0.01);
+    for (const pt of validPoints) {
+        const dLat = (pt.lat - avgLat) * 111320;
+        const dLng = (pt.lng - avgLng) * 111320 * cosLat;
+        maxDistMeters = Math.max(maxDistMeters, Math.hypot(dLat, dLng));
+    }
+
+    lastFocus = {
+        lat: avgLat,
+        lng: avgLng,
+        label: (document.getElementById("location-input")?.value || "").trim() || validPoints[0].name,
+        radiusMeters: effectiveRadius,
+    };
+
+    clearDynamicMarkers();
+
+    if (mapEngine === "google3d" && map3d) {
+        const { Marker3DElement, Polygon3DElement } = map3dClasses;
+        const flyRange = Math.max(maxDistMeters * 3.4, 1500);
+
+        try {
+            map3d.flyCameraTo({
+                endCamera: {
+                    center: { lat: avgLat, lng: avgLng, altitude: 0 },
+                    range: flyRange,
+                    tilt: is3DView ? 58 : 0,
+                    heading: is3DView ? 20 : 0,
+                },
+                durationMillis: 1500,
+            });
+        } catch (_) {
+            map3d.center = { lat: avgLat, lng: avgLng, altitude: 0 };
+            map3d.range = flyRange;
+        }
+
+        if (Polygon3DElement) {
+            const circlePoly = new Polygon3DElement({
+                strokeColor: "#06b6d4",
+                strokeWidth: 3,
+                fillColor: "#06b6d420",
+                altitudeMode: "CLAMP_TO_GROUND",
+                geodesic: true,
+            });
+            const ringPath = buildCirclePolygonCoords(avgLat, avgLng, Math.min(effectiveRadius, 6000));
+            if ("path" in circlePoly) {
+                circlePoly.path = ringPath;
+            } else {
+                circlePoly.outerCoordinates = ringPath;
+            }
+            map3d.append(circlePoly);
+            map3dOverlays.push(circlePoly);
+        }
+
+        if (Marker3DElement) {
+            validPoints.forEach((pt, idx) => {
+                const shortName = pt.name.length > 26 ? pt.name.slice(0, 24) + "…" : pt.name;
+                const pinLabel = pt.rating ? `${shortName} (${pt.rating.toFixed(1)}★)` : shortName;
+                const marker = new Marker3DElement({
+                    position: { lat: pt.lat, lng: pt.lng, altitude: 48 + (idx % 3) * 18 },
+                    altitudeMode: "RELATIVE_TO_GROUND",
+                    extruded: true,
+                    label: pinLabel,
+                });
+                map3d.append(marker);
+                map3dOverlays.push(marker);
+            });
+        }
+        return;
+    }
+
+    if (leafletMap) {
+        L.circle([avgLat, avgLng], {
+            color: "#06b6d4",
+            fillColor: "#06b6d4",
+            fillOpacity: 0.14,
+            radius: Math.min(effectiveRadius, 6000),
+        }).addTo(markersLayer);
+
+        const bounds = L.latLngBounds([]);
+        validPoints.forEach(pt => {
+            bounds.extend([pt.lat, pt.lng]);
+            const ratingLine = pt.rating ? `<br>⭐ ${pt.rating.toFixed(1)} / 5` : "";
+            L.marker([pt.lat, pt.lng])
+                .addTo(markersLayer)
+                .bindPopup(`<b>${pt.name}</b>${ratingLine}`);
+        });
+        if (validPoints.length > 1) {
+            leafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+        } else {
+            leafletMap.flyTo([avgLat, avgLng], 14, { duration: 1.5 });
+        }
+    }
+}
+
+// --- Clean Response Parser for Charts & Map Pins ---
 function cleanLabel(raw) {
     return raw
-        .replace(/\|/g, "")
+        .replace(/\|/g, " - ")
         .replace(/\*\*/g, "")
         .replace(/^\s*[\d]+[.)]\s*/, "")
         .replace(/^\s*[-*•]\s*/, "")
+        .replace(/\s+/g, " ")
         .trim();
 }
 
 function parseResponseForChartData(responseText) {
-    const places = [];
-    const priceData = [];
+    const entries = new Map();
     const lines = responseText.split("\n");
+    const metaLabelRe = /^(rating|ratings|volume|score|review|reviews|address|price|pricing|spend|reported|cost|maps|status|profile|coordinates|central|location|note|coverage|tier|direct|target|internal|live|summary|overview|conclusion|recommendation|strategy|white\s*space|key\s*takeaways?|market|insight|action|business|store|place|name|metric|rank|area|zip|competitor)/i;
+
+    const upsertEntry = (rawName, patch) => {
+        const name = cleanLabel(rawName);
+        if (!name || name.length < 2 || metaLabelRe.test(name)) return;
+        const existing = entries.get(name) || { name, rating: null, price: null, lat: null, lng: null };
+        if (typeof patch.rating === "number" && existing.rating === null) existing.rating = patch.rating;
+        if (typeof patch.price === "number" && existing.price === null) existing.price = patch.price;
+        if (typeof patch.lat === "number" && typeof patch.lng === "number" && existing.lat === null) {
+            existing.lat = patch.lat;
+            existing.lng = patch.lng;
+        }
+        entries.set(name, existing);
+    };
 
     for (const line of lines) {
         const trimmed = line.trim();
@@ -485,57 +633,90 @@ function parseResponseForChartData(responseText) {
         if (cells.length < 2) continue;
 
         const name = cells[0];
-        if (!name || /^(business|store|place|name|metric|rank|area|zip)/i.test(name)) continue;
+        if (!name || metaLabelRe.test(name)) continue;
 
         const rowText = cells.slice(1).join(" ");
         const ratingMatch = rowText.match(/(\d\.\d)\s*(?:★|⭐|\/\s*5|stars?)/i);
+        const priceMatch = rowText.match(/(?:₹|\$|€|£|¥)\s*([\d,.]+)/);
+        const coords = parseLatLngFromText(rowText);
+
+        const patch = {};
         if (ratingMatch) {
             const rating = parseFloat(ratingMatch[1]);
-            if (rating > 0 && rating <= 5 && !places.find(p => p.name === name)) {
-                places.push({ name, rating });
-            }
+            if (rating > 0 && rating <= 5) patch.rating = rating;
         }
-
-        const priceMatch = rowText.match(/(?:₹|\$|€|£|¥)\s*([\d,.]+)/);
         if (priceMatch) {
             const price = parseFloat(priceMatch[1].replace(/,/g, ""));
-            if (price > 0 && !priceData.find(p => p.name === name)) {
-                priceData.push({ name, price });
-            }
+            if (price > 0) patch.price = price;
+        }
+        if (coords) {
+            patch.lat = coords.lat;
+            patch.lng = coords.lng;
+        }
+        if (Object.keys(patch).length > 0) {
+            upsertEntry(name, patch);
         }
     }
 
-    if (places.length < 2) {
-        let currentHeadingName = null;
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith("|")) continue;
+    let currentHeadingName = null;
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("|")) continue;
 
-            const numberedHeading = trimmed.match(/^\d+\.\s+\*{0,2}([^*:\n]{3,55})\*{0,2}$/);
-            if (numberedHeading) {
-                currentHeadingName = cleanLabel(numberedHeading[1]);
+        const headingMatch = trimmed.match(/^(?:#{1,4}\s*)?(?:\*{0,2}\d+[.)]\s+\*{0,2}|#{2,4}\s+)([^\n]{3,90}?)\*{0,2}:?$/);
+        if (headingMatch && !/(\d\.\d)\s*(?:★|⭐|\/\s*5|stars?)/i.test(trimmed) && !parseLatLngFromText(trimmed)) {
+            const candidateHeading = cleanLabel(headingMatch[1]);
+            if (candidateHeading && !metaLabelRe.test(candidateHeading)) {
+                currentHeadingName = candidateHeading;
                 continue;
             }
+        }
 
-            const ratingInLine = trimmed.match(/(?:Rating(?:\s*&\s*Reviews)?:\s*)?(\d\.\d)\s*(?:★|⭐|\/\s*5|stars?)/i);
-            if (ratingInLine) {
-                const rating = parseFloat(ratingInLine[1]);
-                if (rating > 0 && rating <= 5) {
-                    const inlineNameMatch = trimmed.match(/^[*\-•\d.]+\s+\*{0,2}([^*:\n]{3,50})\*{0,2}\s*[:\-–]/);
-                    const candidate = inlineNameMatch ? cleanLabel(inlineNameMatch[1]) : currentHeadingName;
-                    if (candidate && !/^(rating|address|price|maps|status)/i.test(candidate) && !places.find(p => p.name === candidate)) {
-                        places.push({ name: candidate, rating });
-                    }
-                }
+        const inlineNameMatch = trimmed.match(/^[\*\-•\d.]+\s+\*{0,2}([^*:\n]{3,55})\*{0,2}\s*[:\-–]/);
+        let activeName = currentHeadingName;
+        if (inlineNameMatch) {
+            const inlineLabel = cleanLabel(inlineNameMatch[1]);
+            if (inlineLabel && !metaLabelRe.test(inlineLabel)) {
+                activeName = inlineLabel;
             }
+        }
+
+        if (!activeName) continue;
+
+        const coords = parseLatLngFromText(trimmed);
+        const ratingMatch = trimmed.match(/(\d\.\d)\s*(?:★|⭐|\/\s*5|stars?)/i)
+            || trimmed.match(/rating[^0-9\n]{0,20}(\d\.\d)\b/i);
+        const priceMatch = trimmed.match(/(?:₹|\$|€|£|¥)\s*([\d,.]+)/);
+
+        const patch = {};
+        if (coords) {
+            patch.lat = coords.lat;
+            patch.lng = coords.lng;
+        }
+        if (ratingMatch) {
+            const rating = parseFloat(ratingMatch[1]);
+            if (rating > 0 && rating <= 5) patch.rating = rating;
+        }
+        if (priceMatch) {
+            const price = parseFloat(priceMatch[1].replace(/,/g, ""));
+            if (price > 0) patch.price = price;
+        }
+        if (Object.keys(patch).length > 0) {
+            upsertEntry(activeName, patch);
         }
     }
 
-    return { places, priceData };
+    const all = Array.from(entries.values());
+    return {
+        places: all.filter(item => item.rating !== null),
+        priceData: all.filter(item => item.price !== null),
+        mapPoints: all.filter(item => item.lat !== null && item.lng !== null),
+    };
 }
 
 function updateChartFromResponse(responseText, queryText) {
-    const { places, priceData } = parseResponseForChartData(responseText);
+    const parsed = parseResponseForChartData(responseText);
+    const { places, priceData } = parsed;
 
     const pinnedLocation = (document.getElementById("location-input")?.value || "").trim();
     let locationLabel = pinnedLocation || "Analyzed Market";
@@ -545,7 +726,7 @@ function updateChartFromResponse(responseText, queryText) {
     }
 
     if (places.length >= 2) {
-        const sorted = places.sort((a, b) => b.rating - a.rating).slice(0, 8);
+        const sorted = [...places].sort((a, b) => b.rating - a.rating).slice(0, 8);
         activeChart.config.type = "bar";
         activeChart.data.labels = sorted.map(p => p.name.length > 22 ? p.name.substring(0, 20) + "…" : p.name);
         activeChart.data.datasets = [{
@@ -559,11 +740,11 @@ function updateChartFromResponse(responseText, queryText) {
         activeChart.options.scales.y.min = 0;
         activeChart.options.scales.y.max = 5;
         activeChart.update();
-        return;
+        return parsed;
     }
 
     if (priceData.length >= 2) {
-        const sorted = priceData.sort((a, b) => b.price - a.price).slice(0, 8);
+        const sorted = [...priceData].sort((a, b) => b.price - a.price).slice(0, 8);
         activeChart.config.type = "bar";
         activeChart.data.labels = sorted.map(p => p.name.length > 22 ? p.name.substring(0, 20) + "…" : p.name);
         activeChart.data.datasets = [{
@@ -578,8 +759,8 @@ function updateChartFromResponse(responseText, queryText) {
         delete activeChart.options.scales.y.max;
         activeChart.update();
     }
+    return parsed;
 }
-
 // --- Chart.js Controller ---
 function initDefaultChart() {
     const ctx = document.getElementById("analyticsChart").getContext("2d");
@@ -863,11 +1044,15 @@ async function submitQuery(message) {
                                 scope: document.getElementById("scope-select")?.value || "hybrid",
                                 radius: selectedRadius,
                             });
-                            const locationFromResponse = extractLocationFromResponse(botText);
-                            if (locationFromResponse) {
-                                geocodeAndCenter(locationFromResponse);
+                            const parsed = updateChartFromResponse(botText, message);
+                            if (parsed.mapPoints && parsed.mapPoints.length > 0) {
+                                plotResultMarkersOnMap(parsed.mapPoints);
+                            } else {
+                                const locationFromResponse = extractLocationFromResponse(botText);
+                                if (locationFromResponse) {
+                                    geocodeAndCenter(locationFromResponse);
+                                }
                             }
-                            updateChartFromResponse(botText, message);
                         }
                     } catch (err) {
                         console.error("Error parsing event payload:", err);
@@ -1404,7 +1589,11 @@ function restoreHistoryFromUrl() {
         { role: "assistant", text: item.response },
     ];
 
-    const locTarget = item.location || extractLocationFromResponse(item.response);
-    if (locTarget) geocodeAndCenter(locTarget);
-    updateChartFromResponse(item.response, item.query);
+    const parsed = updateChartFromResponse(item.response, item.query);
+    if (parsed.mapPoints && parsed.mapPoints.length > 0) {
+        plotResultMarkersOnMap(parsed.mapPoints);
+    } else {
+        const locTarget = item.location || extractLocationFromResponse(item.response);
+        if (locTarget) geocodeAndCenter(locTarget);
+    }
 }
