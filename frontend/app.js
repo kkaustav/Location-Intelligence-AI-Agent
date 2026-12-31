@@ -460,7 +460,8 @@ async function extractAndGeocode(text) {
 
 function parseLatLngFromText(str) {
     if (!str) return null;
-    const m = str.match(/(?:lat(?:itude)?\s*[:=]?\s*)?(-?\d{1,2}\.\d{3,})\s*°?\s*([NS])?\s*[,;/]\s*(?:(?:lng|lon|long|longitude)\s*[:=]?\s*)?(-?\d{1,3}\.\d{3,})\s*°?\s*([EW])?/i);
+    const cleanStr = str.replace(/[`*]/g, "");
+    const m = cleanStr.match(/(?:lat(?:itude)?\s*[:=]?\s*)?(-?\d{1,2}\.\d{3,})\s*°?\s*([NS])?\s*[,;/]\s*(?:(?:lng|lon|long|longitude)\s*[:=]?\s*)?(-?\d{1,3}\.\d{3,})\s*°?\s*([EW])?/i);
     if (!m) return null;
     let lat = parseFloat(m[1]);
     let lng = parseFloat(m[3]);
