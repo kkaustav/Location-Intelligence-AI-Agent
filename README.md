@@ -218,10 +218,14 @@ Location-Intelligence-AI-Agent/
 │   ├── __init__.py          # Package export
 │   ├── agent.py             # ADK LlmAgent instructions, orchestration & dual-mode logic
 │   └── tools.py             # Streamable HTTP MCP toolsets (BigQuery MCP + Google Maps MCP)
-└── frontend/
-    ├── index.html           # Workspace UI, 3D map toolbar, controls sidebar, history & modals
-    ├── index.css            # Dark glassmorphic theme
-    └── app.js               # Map3DElement engine, Leaflet fallback, SSE parser, Chart.js & History
+├── frontend/
+│   ├── index.html           # Workspace UI, 3D map toolbar, controls sidebar, history & modals
+│   ├── index.css            # Dark glassmorphic theme
+│   └── app.js               # Map3DElement engine, Leaflet fallback, SSE parser, Chart.js & History
+└── benchmarks/
+    ├── benchmark_geointel.py            # 25-prompt live Cloud Run evaluation harness (zero external deps)
+    ├── geointel_benchmark_results.csv   # Row-level latency, TTFT, pass/fail & response telemetry
+    └── geointel_benchmark_summary.json  # Aggregated pass rates & latency summary stats
 ```
 
 ---
