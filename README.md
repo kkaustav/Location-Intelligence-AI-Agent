@@ -43,7 +43,7 @@ Site selection and market research normally force analysts to jump between SQL w
 - **Serverless Scale-to-Zero** — Containerized on **Google Cloud Run** (`us-central1`, `--min-instances 0`, `--max-instances 2`).
 - **Cloud Firestore Memory Bank** — Persists session and long-term conversation memory in **Firestore Native** (`MEMORY_BACKEND=firestore`), with local file fallback for offline development.
 - **Split API Key Security** — Backend `MAPS_API_KEY` stays locked in **Google Secret Manager**; frontend `MAPS_JS_API_KEY` is served dynamically via `/health` and restricted by **HTTP Referrer** + API target.
-- **Read-Only Public Demo & Spend Caps** — Enforces `DEMO_MODE=true` (disables public uploads/deletions) and caps BigQuery scan bytes (`MAX_QUERY_BYTES_BILLED`).
+- **Read-Only Public Demo & Spend Caps** — Enforces `DEMO_MODE=true` (disables public uploads/deletions), 8 read-only BigQuery MCP tools, `20 req/min` IP rate limiting, enforced `150/day` 2D & 3D Google Maps JS quotas (with automatic 2D Leaflet fallback), and a `100 MB` BigQuery scan-byte setting (`MAX_QUERY_BYTES_BILLED`).
 
 ---
 
@@ -145,9 +145,9 @@ sequenceDiagram
 | **Sales Trends** | *"Summarize weekly sales performance from `sales_history_weekly`."* |
 | **Logistics & Routing** | *"Calculate drive time from Santa Monica to Restaurant Depot for morning supply runs."* |
 
-### 💡 General Knowledge Queries
-- *"What key metrics matter most when selecting a retail flagship location?"*
-- *"Explain how Model Context Protocol (MCP) standardizes AI tool integration."*
+### 🛡️ Scope & Guardrail Boundaries
+- **Read-Only Data Protection:** SQL write and DDL requests (`INSERT`, `DELETE`, `DROP TABLE`) are blocked by the 8-tool read-only BigQuery MCP filter and `DEMO_MODE=true`.
+- **Domain Focus:** Off-topic general-knowledge or generic coding prompts (e.g., *"Write a Python quicksort"* or *"Who won the 2022 FIFA World Cup?"*) are politely declined and redirected to location intelligence, retail market strategy, or BigQuery analytics queries (verified `5/5` in live benchmarks).
 
 ---
 
@@ -176,7 +176,9 @@ sequenceDiagram
 | **Browser Key Isolation** | `MAPS_JS_API_KEY` restricted to `maps-backend.googleapis.com` and exact **HTTP Referrers** (`localhost:8080` and the production Cloud Run URL). |
 | **Least-Privilege IAM** | Dedicated service account (`location-agent-sa`) scoped strictly to `aiplatform.user`, `bigquery.jobUser`, `bigquery.dataViewer`, `mcp.toolUser`, `datastore.user`, and `secretmanager.secretAccessor`. |
 | **Public Demo Protection** | `DEMO_MODE=true` blocks dataset uploads and table deletions on the public URL. |
-| **Cost Guardrails** | Cloud Run scales to zero (`--min-instances 0`, `--max-instances 2`), and BigQuery enforces `MAX_QUERY_BYTES_BILLED` (100 MB cap). |
+| **Read-Only MCP Filter** | BigQuery MCP toolset is restricted strictly to 8 read-only tools (`execute_sql_readonly`, schema/table metadata); no write or DDL tools are exposed to the LLM. |
+| **Maps & Rate-Limit Quotas** | Enforced **150/day** GCP Console quotas on both 2D and 3D Google Maps JS loads (~4,500/mo free-tier ceiling) with automatic 2D Leaflet.js fallback, plus a **20 req/min per-IP** chat rate limiter. |
+| **Compute & Query Guardrails** | Cloud Run scales to zero (`--min-instances 0`, `--max-instances 2`), table previews use zero-scan `list_rows` (100-row cap), and `MAX_QUERY_BYTES_BILLED` (100 MB) is surfaced via `/health`. |
 
 ---
 
