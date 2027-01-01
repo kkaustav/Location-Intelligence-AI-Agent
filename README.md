@@ -30,7 +30,7 @@ Site selection and market research normally force analysts to jump between SQL w
 ### 🤖 Agent & Analytics Intelligence
 - **Dual-Source MCP Orchestration** — Combines **Read-Only BigQuery MCP** and **Google Maps MCP** via Streamable HTTP, with sidebar controls to run **Hybrid**, **Live Google Maps Only**, or **Internal BigQuery Only** queries.
 - **Global Site-Selection Coverage** — Evaluate commercial saturation, pricing benchmarks, and supply logistics anywhere on Earth (Santa Monica, New Delhi, Bengaluru, Tokyo, London, etc.).
-- **Dual-Mode Reasoning** — Handles both specialized geospatial/warehouse queries and general knowledge questions seamlessly.
+- **Domain-Focused Reasoning** — Handles geospatial, market-strategy, and warehouse analytics queries while politely declining off-topic trivia and generic coding requests.
 
 ### 🗺️ 3D Geospatial & Workspace UX
 - **Google Photorealistic 3D Maps (`Map3DElement`)** — One-click **2D / 3D tilt**, **Hybrid Satellite vs. Dark Roadmap**, **360° Orbit fly-around**, extruded 3D site pins, dynamic search-radius polygons (`1–10 km`), and automatic fallback to **Leaflet.js** if WebGL or browser keys are unavailable.
@@ -43,7 +43,7 @@ Site selection and market research normally force analysts to jump between SQL w
 - **Serverless Scale-to-Zero** — Containerized on **Google Cloud Run** (`us-central1`, `--min-instances 0`, `--max-instances 2`).
 - **Cloud Firestore Memory Bank** — Persists session and long-term conversation memory in **Firestore Native** (`MEMORY_BACKEND=firestore`), with local file fallback for offline development.
 - **Split API Key Security** — Backend `MAPS_API_KEY` stays locked in **Google Secret Manager**; frontend `MAPS_JS_API_KEY` is served dynamically via `/health` and restricted by **HTTP Referrer** + API target.
-- **Read-Only Public Demo & Spend Caps** — Enforces `DEMO_MODE=true` (disables public uploads/deletions), 8 read-only BigQuery MCP tools, `20 req/min` IP rate limiting, enforced `150/day` 2D & 3D Google Maps JS quotas (with automatic 2D Leaflet fallback), and a `100 MB` BigQuery scan-byte setting (`MAX_QUERY_BYTES_BILLED`).
+- **Read-Only Public Demo & Spend Caps** — Enforces `DEMO_MODE=true` (blocks public uploads, deletions, and `/api/memory` reads), 8 read-only BigQuery MCP tools, `20 req/min` per-IP rate limiting (in code, not load-tested), and enforced `150/day` 2D & 3D Google Maps JS quotas (with automatic 2D Leaflet fallback).
 
 ---
 
@@ -85,11 +85,11 @@ flowchart TB
     API --> ADK
     API --> Mem
     ADK -->|"Reasoning & Tool Calls"| Vertex
-    ADK -->|"SQL Analytics (Bytes Cap)"| BQMCP
+    ADK -->|"Read-Only SQL Analytics"| BQMCP
     ADK -->|"Live Geospatial Search"| MapsMCP
 
     BQMCP -->|"IAM / OAuth 2.0"| BQ
-    Mem -->|"Read / Write"| Firestore
+    Mem -->|"Persist Completed Turns"| Firestore
     Secrets -.->|"Injected at Runtime"| CloudRun
 
     style Client fill:#0d1117,stroke:#06b6d4,color:#e2e8f0
@@ -111,16 +111,15 @@ sequenceDiagram
 
     User->>Browser: Sets controls & submits query
     Browser->>API: POST /api/chat (SSE stream)
-    API->>FS: Load user/session memory context
     API->>Agent: runner.run_async(enriched_prompt)
 
     alt Geospatial / Market Analysis
         Agent->>MCP: Call Google Maps MCP (live POIs, ratings, routes)
         MCP-->>Agent: Live geospatial results
         Agent->>MCP: Call BigQuery MCP (if warehouse data needed)
-        MCP-->>Agent: Bounded SQL results (bytes-billed cap)
-    else General Knowledge Query
-        Agent-->>Agent: Answer directly via Vertex AI
+        MCP-->>Agent: Read-only SQL results
+    else Off-Topic / Write Request
+        Agent-->>Agent: Politely decline & suggest 2 location/BigQuery prompts
     end
 
     Agent-->>API: Stream response chunks
@@ -147,7 +146,7 @@ sequenceDiagram
 
 ### 🛡️ Scope & Guardrail Boundaries
 - **Read-Only Data Protection:** SQL write and DDL requests (`INSERT`, `DELETE`, `DROP TABLE`) are blocked by the 8-tool read-only BigQuery MCP filter and `DEMO_MODE=true`.
-- **Domain Focus:** Off-topic general-knowledge or generic coding prompts (e.g., *"Write a Python quicksort"* or *"Who won the 2022 FIFA World Cup?"*) are politely declined and redirected to location intelligence, retail market strategy, or BigQuery analytics queries (verified `5/5` in live benchmarks).
+- **Domain Focus:** Off-topic general-knowledge or generic coding prompts (e.g., *"Write a Python quicksort"* or *"Who won the 2022 FIFA World Cup?"*) are politely declined and redirected to location intelligence, retail market strategy, or BigQuery analytics queries (both off-topic prompts and all three SQL write requests passed `5/5` guardrail checks in live benchmarks).
 
 ---
 
@@ -156,14 +155,14 @@ sequenceDiagram
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/chat` | Streams ADK agent responses via Server-Sent Events (SSE) |
-| `GET` | `/health` | Returns runtime health, `demo_mode`, BigQuery byte cap, and browser Maps JS key |
+| `GET` | `/health` | Returns runtime health, `demo_mode`, `max_query_bytes_billed` config value, and browser Maps JS key |
 | `GET` | `/api/datasets` | Lists BigQuery tables with row counts, sizes, and last modified dates |
 | `GET` | `/api/query/{table}` | Direct read-only BigQuery table fetch for chart rendering |
 | `POST` | `/api/upload` | Uploads `.csv`, `.xlsx`, `.json`, or `.parquet` (up to 30 MB; disabled in `DEMO_MODE=true`) |
 | `DELETE` | `/api/datasets/{table}` | Deletes a BigQuery table (disabled in `DEMO_MODE=true`) |
-| `GET` | `/api/memory` | Lists stored conversation memories |
-| `GET` | `/api/memory/stats` | Returns memory store statistics |
-| `GET` | `/api/memory/search?q=...` | Keyword search over persisted conversation memories |
+| `GET` | `/api/memory` | Lists stored conversation memories (local mode; HTTP 403 in `DEMO_MODE`) |
+| `GET` | `/api/memory/stats` | Returns memory store statistics (local mode; HTTP 403 in `DEMO_MODE`) |
+| `GET` | `/api/memory/search?q=...` | Keyword search over persisted conversation memories (local mode; HTTP 403 in `DEMO_MODE`) |
 | `DELETE` | `/api/memory` | Clears stored memories (local mode) |
 
 ---
@@ -178,7 +177,7 @@ sequenceDiagram
 | **Public Demo Protection** | `DEMO_MODE=true` blocks dataset uploads and table deletions on the public URL. |
 | **Read-Only MCP Filter** | BigQuery MCP toolset is restricted strictly to 8 read-only tools (`execute_sql_readonly`, schema/table metadata); no write or DDL tools are exposed to the LLM. |
 | **Maps & Rate-Limit Quotas** | Enforced **150/day** GCP Console quotas on both 2D and 3D Google Maps JS loads (~4,500/mo free-tier ceiling) with automatic 2D Leaflet.js fallback, plus a **20 req/min per-IP** chat rate limiter. |
-| **Compute & Query Guardrails** | Cloud Run scales to zero (`--min-instances 0`, `--max-instances 2`), table previews use zero-scan `list_rows` (100-row cap), and `MAX_QUERY_BYTES_BILLED` (100 MB) is surfaced via `/health`. |
+| **Compute & Query Guardrails** | Cloud Run scales to zero (`--min-instances 0`, `--max-instances 2`), table previews use zero-scan `list_rows` (100-row cap), and `MAX_QUERY_BYTES_BILLED` (100 MB) is surfaced in `/health` (next step: enforce via GCP BigQuery service-account daily quota). |
 
 ---
 
