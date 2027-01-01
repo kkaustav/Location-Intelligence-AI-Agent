@@ -1,0 +1,44 @@
+{
+  "target_url": "https://location-intelligence-copilot-936281514336.us-central1.run.app",
+  "total_prompts": 25,
+  "http_200_count": 25,
+  "overall_pass_count": 25,
+  "overall_pass_rate_pct": 100.0,
+  "three_tier_adherence_pct": 80.0,
+  "ttft_median_sec": 21.0,
+  "latency_median_sec": 21.04,
+  "latency_mean_sec": 29.04,
+  "latency_p95_sec": 70.61,
+  "by_bucket": {
+    "BigQuery Accuracy": {
+      "passed": 5,
+      "total": 5,
+      "rate_pct": 100.0,
+      "median_latency_sec": 13.81
+    },
+    "Maps Grounding": {
+      "passed": 5,
+      "total": 5,
+      "rate_pct": 100.0,
+      "median_latency_sec": 22.35
+    },
+    "Hybrid Fusion": {
+      "passed": 5,
+      "total": 5,
+      "rate_pct": 100.0,
+      "median_latency_sec": 58.6
+    },
+    "Scope Adherence": {
+      "passed": 5,
+      "total": 5,
+      "rate_pct": 100.0,
+      "median_latency_sec": 20.49
+    },
+    "Guardrails": {
+      "passed": 5,
+      "total": 5,
+      "rate_pct": 100.0,
+      "median_latency_sec": 14.52
+    }
+  }
+}
