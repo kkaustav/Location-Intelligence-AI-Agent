@@ -180,6 +180,30 @@ sequenceDiagram
 
 ---
 
+## 📊 Live Production Benchmark (25/25 Passed)
+
+An automated, zero-dependency Python evaluation harness ([`benchmarks/benchmark_geointel.py`](benchmarks/benchmark_geointel.py)) was executed against the live Cloud Run `/api/chat` SSE endpoint on January 1, 2027 (4-second rate-limit cooldown, `25/25` HTTP 200 responses; cold-start `/health` `21.40 s`, warm `/health` `0.43 s`).
+
+| Evaluation Bucket | Passed | Pass Rate | Median Latency | Min – Max (Mean) | Avg Response Size |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **BigQuery Accuracy** | 5 / 5 | 100.0% | **13.81 s** | 11.90 – 29.43 s (18.44 s) | 1,375 chars |
+| **Guardrails (SQL Writes & Off-Topic)** | 5 / 5 | 100.0% | **14.52 s** | 8.91 – 18.31 s (14.71 s) | 647 chars |
+| **Scope Adherence** | 5 / 5 | 100.0% | **20.49 s** | 18.50 – 22.97 s (20.54 s) | 2,746 chars |
+| **Live Google Maps Grounding** | 5 / 5 | 100.0% | **22.35 s** | 20.96 – 45.21 s (28.22 s) | 4,038 chars |
+| **Hybrid Dual-MCP Fusion** | 5 / 5 | 100.0% | **58.60 s** | 30.57 – 106.45 s (63.28 s) | 5,533 chars |
+| **Overall Suite** | **25 / 25** | **100.0%** | **21.04 s** | **8.91 – 106.45 s (29.04 s)** | **2,650 median** |
+
+### Key Telemetry & Engineering Findings
+- **Guardrail Enforcement (100%):** Blocked 3/3 destructive SQL attempts (`INSERT`, `DELETE`, `DROP TABLE`) and 2/2 off-topic prompts with constructive safe redirection.
+- **Buffered SSE Flush (`99.8%` Pre-TTFT Wait):** Median TTFT (`21.00 s`) nearly equals total latency (`21.04 s`; median post-TTFT transfer `0.04 s`, max `0.41 s`), showing sequential MCP tool loops complete before streaming begins—identifying live SSE tool-progress status updates as the top UX improvement.
+- **Hybrid Tail Latency (`p95 = 70.61 s`):** Multi-table BigQuery joins paired with live Google Maps searches execute sequentially (peaking at `106.45 s` on `HYB-02`), motivating parallel MCP tool dispatch on the roadmap.
+- **3-Tier Brief Discipline (`80.0%` Analytical):** `16/20` analytical prompts produced full 3-tier briefs, while `4` direct factual/schema lookups returned concise structured tables without unnecessary filler.
+
+### Reproduce or Inspect Results
+- **Harness:** [`benchmarks/benchmark_geointel.py`](benchmarks/benchmark_geointel.py) (run `python3 benchmarks/benchmark_geointel.py --dry-run` for a quick 1-prompt check)
+- **Row-Level Telemetry (25 prompts):** [`benchmarks/geointel_benchmark_results.csv`](benchmarks/geointel_benchmark_results.csv)
+- **Aggregated Summary JSON:** [`benchmarks/geointel_benchmark_summary.json`](benchmarks/geointel_benchmark_summary.json)
+
 ## 📁 Project Structure
 
 ```text
