@@ -366,16 +366,19 @@ async def health():
 
 @app.get("/api/memory")
 async def get_memories(limit: int = 100):
+    _require_writable("Reading memory")
     return JSONResponse(content={"memories": memory_service.get_all_memories(limit=limit)})
 
 
 @app.get("/api/memory/stats")
 async def get_memory_stats():
+    _require_writable("Reading memory")
     return JSONResponse(content=memory_service.get_memory_stats())
 
 
 @app.get("/api/memory/search")
 async def search_memories(q: str = "", limit: int = 20):
+    _require_writable("Reading memory")
     if not q:
         return JSONResponse(content={"results": []})
     results = memory_service.search_simple(q, limit=limit)

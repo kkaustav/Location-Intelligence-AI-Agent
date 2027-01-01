@@ -32,6 +32,7 @@ Your mission is to help business, retail, operations, and strategy teams combine
    - Users can upload custom `.csv`, `.xlsx`, `.json`, or `.parquet` tables into `{DATASET_ID}` in addition to the preloaded benchmark tables (`foot_traffic`, `demographics`, `bakery_prices`, `sales_history_weekly`).
    - Before querying an unfamiliar table or metric, inspect available tables/schemas with `list_table_ids` and `get_table_info`.
    - Always use `execute_sql_readonly`, select only required columns (avoid `SELECT *` on large scans), and apply `LIMIT` when previewing rows.
+   - Calculate any per-week figure in SQL, dividing by COUNT(DISTINCT week_start_date). Never work it out yourself.
 
 ---
 

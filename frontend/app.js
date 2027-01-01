@@ -364,7 +364,7 @@ function focusMapOnCoords(lat, lng, label = "Analyzed Location", radiusMeters = 
                 altitudeMode: "CLAMP_TO_GROUND",
                 geodesic: true,
             });
-            const ringPath = buildCirclePolygonCoords(lat, lng, Math.min(effectiveRadius, 6000));
+            const ringPath = buildCirclePolygonCoords(lat, lng, effectiveRadius);
             if ("path" in circlePoly) {
                 circlePoly.path = ringPath;
             } else {
@@ -384,7 +384,7 @@ function focusMapOnCoords(lat, lng, label = "Analyzed Location", radiusMeters = 
             color: "#06b6d4",
             fillColor: "#06b6d4",
             fillOpacity: 0.16,
-            radius: Math.min(effectiveRadius, 6000),
+            radius: effectiveRadius,
         }).addTo(markersLayer);
 
         L.marker([lat, lng])
@@ -545,7 +545,7 @@ function plotResultMarkersOnMap(mapPoints, radiusMeters = null) {
                 altitudeMode: "CLAMP_TO_GROUND",
                 geodesic: true,
             });
-            const ringPath = buildCirclePolygonCoords(avgLat, avgLng, Math.min(effectiveRadius, 6000));
+            const ringPath = buildCirclePolygonCoords(avgLat, avgLng, effectiveRadius);
             if ("path" in circlePoly) {
                 circlePoly.path = ringPath;
             } else {
@@ -577,7 +577,7 @@ function plotResultMarkersOnMap(mapPoints, radiusMeters = null) {
             color: "#06b6d4",
             fillColor: "#06b6d4",
             fillOpacity: 0.14,
-            radius: Math.min(effectiveRadius, 6000),
+            radius: effectiveRadius,
         }).addTo(markersLayer);
 
         const bounds = L.latLngBounds([]);
